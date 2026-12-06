@@ -1,11 +1,12 @@
 import os
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -40,6 +41,24 @@ from .sample_pdf import generate_sample_mixed_pdf
 
 executor = ThreadPoolExecutor(max_workers=MAX_WORKERS)
 FRONTEND_FILE = BASE_DIR / "backend" / "frontend" / "index.html"
+USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def get_user_id(request: Request) -> str:
+    """Extract and validate per-browser user ID from header or query param."""
+    raw = (request.headers.get("X-User-ID") or request.query_params.get("user_id") or "").strip()
+    if not raw:
+        raise HTTPException(
+            status_code=400,
+            detail="Missing X-User-ID header or user_id query parameter.",
+        )
+    sanitized = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:64]
+    if not sanitized or sanitized != raw or not USER_ID_RE.match(sanitized):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid user ID. Only alphanumeric, hyphen, and underscore characters (max 64) are allowed.",
+        )
+    return sanitized
 
 
 @asynccontextmanager
@@ -98,8 +117,8 @@ def health(x_gemini_api_key: Optional[str] = Header(default=None)):
 
 
 @app.get("/api/documents")
-def api_list_documents():
-    return {"documents": list_documents()}
+def api_list_documents(user_id: str = Depends(get_user_id)):
+    return {"documents": list_documents(user_id)}
 
 
 @app.post("/api/documents/upload")
@@ -108,7 +127,11 @@ async def api_upload_documents(
     ocr_engine: str = Form(default=DEFAULT_OCR_ENGINE),
     deep_ocr: bool = Form(default=False),
     x_gemini_api_key: Optional[str] = Header(default=None),
+    user_id: str = Depends(get_user_id),
 ):
+    user_upload_dir = UPLOAD_DIR / user_id
+    user_upload_dir.mkdir(parents=True, exist_ok=True)
+
     uploaded = []
     for upload in files:
         filename = upload.filename or "document.pdf"
@@ -120,7 +143,7 @@ async def api_upload_documents(
 
         doc_id = uuid.uuid4().hex[:12]
         safe_name = f"{doc_id}_{Path(filename).name}"
-        dest_path = UPLOAD_DIR / safe_name
+        dest_path = user_upload_dir / safe_name
 
         total_bytes = 0
         try:
@@ -146,12 +169,14 @@ async def api_upload_documents(
             filename=filename,
             file_path=str(dest_path),
             file_size=total_bytes,
+            user_id=user_id,
             ocr_engine=ocr_engine,
             deep_ocr=deep_ocr,
         )
         executor.submit(
             process_document_background,
             doc_id,
+            user_id,
             ocr_engine,
             deep_ocr,
             x_gemini_api_key,
@@ -166,10 +191,14 @@ def api_load_sample_pdf(
     ocr_engine: str = Query(default=DEFAULT_OCR_ENGINE),
     deep_ocr: bool = Query(default=True),
     x_gemini_api_key: Optional[str] = Header(default=None),
+    user_id: str = Depends(get_user_id),
 ):
+    user_upload_dir = UPLOAD_DIR / user_id
+    user_upload_dir.mkdir(parents=True, exist_ok=True)
+
     doc_id = uuid.uuid4().hex[:12]
     filename = "PixelRead_Sample_Mixed_Report.pdf"
-    dest_path = UPLOAD_DIR / f"{doc_id}_{filename}"
+    dest_path = user_upload_dir / f"{doc_id}_{filename}"
     generate_sample_mixed_pdf(str(dest_path))
     file_size = dest_path.stat().st_size
 
@@ -178,12 +207,14 @@ def api_load_sample_pdf(
         filename=filename,
         file_path=str(dest_path),
         file_size=file_size,
+        user_id=user_id,
         ocr_engine=ocr_engine,
         deep_ocr=deep_ocr,
     )
     executor.submit(
         process_document_background,
         doc_id,
+        user_id,
         ocr_engine,
         deep_ocr,
         x_gemini_api_key,
@@ -192,8 +223,8 @@ def api_load_sample_pdf(
 
 
 @app.delete("/api/documents/{doc_id}")
-def api_delete_document(doc_id: str):
-    doc = delete_document(doc_id)
+def api_delete_document(doc_id: str, user_id: str = Depends(get_user_id)):
+    doc = delete_document(doc_id, user_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
     try:
@@ -205,16 +236,21 @@ def api_delete_document(doc_id: str):
 
 
 @app.get("/api/documents/{doc_id}/pages/{page_number}")
-def api_get_page(doc_id: str, page_number: int):
-    page = get_page(doc_id, page_number)
+def api_get_page(doc_id: str, page_number: int, user_id: str = Depends(get_user_id)):
+    page = get_page(doc_id, page_number, user_id)
     if not page:
         raise HTTPException(status_code=404, detail="Page not found or still processing.")
     return page
 
 
 @app.get("/api/documents/{doc_id}/pages/{page_number}/image")
-def api_get_page_image(doc_id: str, page_number: int, dpi: int = Query(default=150, ge=72, le=300)):
-    doc = get_document(doc_id)
+def api_get_page_image(
+    doc_id: str,
+    page_number: int,
+    dpi: int = Query(default=150, ge=72, le=300),
+    user_id: str = Depends(get_user_id),
+):
+    doc = get_document(doc_id, user_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
     try:
@@ -232,11 +268,13 @@ def api_reocr_page(
     page_number: int,
     payload: ReOcrRequest,
     x_gemini_api_key: Optional[str] = Header(default=None),
+    user_id: str = Depends(get_user_id),
 ):
     try:
         result = extract_single_page(
             doc_id=doc_id,
             page_number=page_number,
+            user_id=user_id,
             ocr_engine=payload.ocr_engine,
             force_ocr=True,
             api_key=x_gemini_api_key,
@@ -252,6 +290,7 @@ def api_reocr_page(
 def api_search(
     req: SearchRequest,
     x_gemini_api_key: Optional[str] = Header(default=None),
+    user_id: str = Depends(get_user_id),
 ):
     query = req.query.strip()
     if not query:
@@ -259,6 +298,7 @@ def api_search(
 
     keyword_results = search_pages(
         query=query,
+        user_id=user_id,
         doc_id=req.doc_id,
         source_filter=req.source_filter,
         limit=req.limit,
@@ -266,7 +306,11 @@ def api_search(
 
     ai_response = None
     if req.mode in ("hybrid", "ai"):
-        context = keyword_results[:8] if keyword_results else get_top_pages_for_context(req.doc_id, limit=8)
+        context = (
+            keyword_results[:8]
+            if keyword_results
+            else get_top_pages_for_context(user_id=user_id, doc_id=req.doc_id, limit=8)
+        )
         ai_response = answer_question_with_gemini(
             query=query,
             context_pages=context,

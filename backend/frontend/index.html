@@ -265,12 +265,25 @@
 
     const el = (id) => document.getElementById(id);
 
+    function getUserId() {
+      let uid = localStorage.getItem("pixelread_user_id");
+      if (!uid) {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+          uid = window.crypto.randomUUID();
+        } else {
+          uid = "u-" + Math.random().toString(36).slice(2, 12) + "-" + Date.now().toString(36);
+        }
+        localStorage.setItem("pixelread_user_id", uid);
+      }
+      return uid;
+    }
+
     function getApiKey() {
       return localStorage.getItem("pixelread_gemini_key") || localStorage.getItem("doculens_gemini_key") || "";
     }
 
     function apiHeaders(extra = {}) {
-      const headers = { ...extra };
+      const headers = { "X-User-ID": getUserId(), ...extra };
       const key = getApiKey();
       if (key) headers["X-Gemini-Api-Key"] = key;
       return headers;
@@ -328,7 +341,7 @@
 
     async function fetchDocuments() {
       try {
-        const res = await fetch(`${API_BASE}/api/documents`);
+        const res = await fetch(`${API_BASE}/api/documents`, { headers: apiHeaders() });
         const data = await res.json();
         state.documents = data.documents || [];
         renderDocuments();
@@ -416,6 +429,7 @@
 
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API_BASE}/api/documents/upload`, true);
+      xhr.setRequestHeader("X-User-ID", getUserId());
       const key = getApiKey();
       if (key) xhr.setRequestHeader("X-Gemini-Api-Key", key);
 
@@ -468,7 +482,10 @@
     }
 
     async function removeDocument(docId) {
-      await fetch(`${API_BASE}/api/documents/${docId}`, { method: "DELETE" });
+      await fetch(`${API_BASE}/api/documents/${docId}`, {
+        method: "DELETE",
+        headers: apiHeaders(),
+      });
       if (state.currentDocId === docId) {
         state.currentDocId = null;
         el("pageImage").classList.add("hidden");
@@ -607,10 +624,12 @@
       const img = el("pageImage");
       el("viewerEmpty").classList.add("hidden");
       img.classList.remove("hidden");
-      img.src = `${API_BASE}/api/documents/${docId}/pages/${pageNumber}/image?t=${Date.now()}`;
+      img.src = `${API_BASE}/api/documents/${docId}/pages/${pageNumber}/image?user_id=${encodeURIComponent(getUserId())}&t=${Date.now()}`;
 
       try {
-        const res = await fetch(`${API_BASE}/api/documents/${docId}/pages/${pageNumber}`);
+        const res = await fetch(`${API_BASE}/api/documents/${docId}/pages/${pageNumber}`, {
+          headers: apiHeaders(),
+        });
         if (res.ok) {
           const data = await res.json();
           state.currentPageData = data;

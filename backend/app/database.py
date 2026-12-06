@@ -23,6 +23,7 @@ def init_db() -> None:
                 """
                 CREATE TABLE IF NOT EXISTS documents (
                     id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL DEFAULT 'default',
                     filename TEXT NOT NULL,
                     file_path TEXT NOT NULL,
                     file_size INTEGER NOT NULL,
@@ -39,6 +40,7 @@ def init_db() -> None:
                 CREATE TABLE IF NOT EXISTS pages (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     document_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL DEFAULT 'default',
                     page_number INTEGER NOT NULL,
                     native_text TEXT DEFAULT '',
                     ocr_text TEXT DEFAULT '',
@@ -61,6 +63,16 @@ def init_db() -> None:
                 );
                 """
             )
+            doc_cols = {row[1] for row in conn.execute("PRAGMA table_info(documents)").fetchall()}
+            if "user_id" not in doc_cols:
+                conn.execute("ALTER TABLE documents ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default'")
+
+            page_cols = {row[1] for row in conn.execute("PRAGMA table_info(pages)").fetchall()}
+            if "user_id" not in page_cols:
+                conn.execute("ALTER TABLE pages ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default'")
+
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_user_id ON documents(user_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_user_id ON pages(user_id)")
             conn.commit()
         finally:
             conn.close()
@@ -71,6 +83,7 @@ def create_document(
     filename: str,
     file_path: str,
     file_size: int,
+    user_id: str,
     ocr_engine: str = "auto",
     deep_ocr: bool = False,
 ) -> Dict[str, Any]:
@@ -81,62 +94,76 @@ def create_document(
             conn.execute(
                 """
                 INSERT INTO documents (
-                    id, filename, file_path, file_size, status,
+                    id, user_id, filename, file_path, file_size, status,
                     ocr_engine, deep_ocr, created_at
-                ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)
                 """,
-                (doc_id, filename, file_path, file_size, ocr_engine, 1 if deep_ocr else 0, now),
+                (doc_id, user_id, filename, file_path, file_size, ocr_engine, 1 if deep_ocr else 0, now),
             )
             conn.commit()
-            return get_document(doc_id)
+            return get_document(doc_id, user_id)
         finally:
             conn.close()
 
 
-def update_document(doc_id: str, **fields: Any) -> None:
+def update_document(doc_id: str, user_id: Optional[str] = None, **fields: Any) -> None:
     if not fields:
         return
     cols = ", ".join(f"{k} = ?" for k in fields.keys())
     vals = list(fields.values()) + [doc_id]
+    where_sql = "id = ?"
+    if user_id is not None:
+        where_sql += " AND user_id = ?"
+        vals.append(user_id)
     with _db_lock:
         conn = get_connection()
         try:
-            conn.execute(f"UPDATE documents SET {cols} WHERE id = ?", vals)
+            conn.execute(f"UPDATE documents SET {cols} WHERE {where_sql}", vals)
             conn.commit()
         finally:
             conn.close()
 
 
-def get_document(doc_id: str) -> Optional[Dict[str, Any]]:
+def get_document(doc_id: str, user_id: str) -> Optional[Dict[str, Any]]:
     conn = get_connection()
     try:
-        row = conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM documents WHERE id = ? AND user_id = ?",
+            (doc_id, user_id),
+        ).fetchone()
         return dict(row) if row else None
     finally:
         conn.close()
 
 
-def list_documents() -> List[Dict[str, Any]]:
+def list_documents(user_id: str) -> List[Dict[str, Any]]:
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT * FROM documents ORDER BY created_at DESC"
+            "SELECT * FROM documents WHERE user_id = ? ORDER BY created_at DESC",
+            (user_id,),
         ).fetchall()
         return [dict(r) for r in rows]
     finally:
         conn.close()
 
 
-def delete_document(doc_id: str) -> Optional[Dict[str, Any]]:
-    doc = get_document(doc_id)
+def delete_document(doc_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+    doc = get_document(doc_id, user_id)
     if not doc:
         return None
     with _db_lock:
         conn = get_connection()
         try:
             conn.execute("DELETE FROM pages_fts WHERE document_id = ?", (doc_id,))
-            conn.execute("DELETE FROM pages WHERE document_id = ?", (doc_id,))
-            conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            conn.execute(
+                "DELETE FROM pages WHERE document_id = ? AND user_id = ?",
+                (doc_id, user_id),
+            )
+            conn.execute(
+                "DELETE FROM documents WHERE id = ? AND user_id = ?",
+                (doc_id, user_id),
+            )
             conn.commit()
         finally:
             conn.close()
@@ -145,6 +172,7 @@ def delete_document(doc_id: str) -> Optional[Dict[str, Any]]:
 
 def upsert_page(
     doc_id: str,
+    user_id: str,
     filename: str,
     page_number: int,
     native_text: str,
@@ -160,10 +188,11 @@ def upsert_page(
             conn.execute(
                 """
                 INSERT INTO pages (
-                    document_id, page_number, native_text, ocr_text, combined_text,
+                    document_id, user_id, page_number, native_text, ocr_text, combined_text,
                     has_images, extraction_method, ocr_engine_used
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(document_id, page_number) DO UPDATE SET
+                    user_id = excluded.user_id,
                     native_text = excluded.native_text,
                     ocr_text = excluded.ocr_text,
                     combined_text = excluded.combined_text,
@@ -173,6 +202,7 @@ def upsert_page(
                 """,
                 (
                     doc_id,
+                    user_id,
                     page_number,
                     native_text,
                     ocr_text,
@@ -199,7 +229,7 @@ def upsert_page(
             conn.close()
 
 
-def get_page(doc_id: str, page_number: int) -> Optional[Dict[str, Any]]:
+def get_page(doc_id: str, page_number: int, user_id: str) -> Optional[Dict[str, Any]]:
     conn = get_connection()
     try:
         row = conn.execute(
@@ -207,9 +237,9 @@ def get_page(doc_id: str, page_number: int) -> Optional[Dict[str, Any]]:
             SELECT p.*, d.filename
             FROM pages p
             JOIN documents d ON d.id = p.document_id
-            WHERE p.document_id = ? AND p.page_number = ?
+            WHERE p.document_id = ? AND p.page_number = ? AND p.user_id = ? AND d.user_id = ?
             """,
-            (doc_id, page_number),
+            (doc_id, page_number, user_id, user_id),
         ).fetchone()
         return dict(row) if row else None
     finally:
@@ -227,6 +257,7 @@ def _build_fts_query(raw_query: str) -> str:
 
 def search_pages(
     query: str,
+    user_id: str,
     doc_id: Optional[str] = None,
     source_filter: str = "all",
     limit: int = 30,
@@ -237,8 +268,8 @@ def search_pages(
 
     conn = get_connection()
     try:
-        where_clauses = ["pages_fts MATCH ?"]
-        params: List[Any] = [fts_query]
+        where_clauses = ["pages_fts MATCH ?", "p.user_id = ?", "d.user_id = ?"]
+        params: List[Any] = [fts_query, user_id, user_id]
 
         if doc_id and doc_id != "all":
             where_clauses.append("p.document_id = ?")
@@ -270,13 +301,15 @@ def search_pages(
             JOIN pages p
                 ON p.document_id = pages_fts.document_id
                 AND p.page_number = pages_fts.page_number
+                AND p.user_id = ?
             JOIN documents d
                 ON d.id = p.document_id
+                AND d.user_id = ?
             WHERE {where_sql}
             ORDER BY rank_score ASC
             LIMIT ?
             """,
-            params,
+            [user_id, user_id] + params,
         ).fetchall()
 
         results = []
@@ -290,6 +323,7 @@ def search_pages(
 
 
 def get_top_pages_for_context(
+    user_id: str,
     doc_id: Optional[str] = None,
     limit: int = 12,
 ) -> List[Dict[str, Any]]:
@@ -303,11 +337,12 @@ def get_top_pages_for_context(
                        p.extraction_method, p.ocr_engine_used
                 FROM pages p
                 JOIN documents d ON d.id = p.document_id
-                WHERE p.document_id = ? AND length(trim(p.combined_text)) > 0
+                WHERE p.document_id = ? AND p.user_id = ? AND d.user_id = ?
+                  AND length(trim(p.combined_text)) > 0
                 ORDER BY p.page_number ASC
                 LIMIT ?
                 """,
-                (doc_id, limit),
+                (doc_id, user_id, user_id, limit),
             ).fetchall()
         else:
             rows = conn.execute(
@@ -316,11 +351,12 @@ def get_top_pages_for_context(
                        p.extraction_method, p.ocr_engine_used
                 FROM pages p
                 JOIN documents d ON d.id = p.document_id
-                WHERE length(trim(p.combined_text)) > 0
+                WHERE p.user_id = ? AND d.user_id = ?
+                  AND length(trim(p.combined_text)) > 0
                 ORDER BY d.created_at DESC, p.page_number ASC
                 LIMIT ?
                 """,
-                (limit,),
+                (user_id, user_id, limit),
             ).fetchall()
         return [dict(r) for r in rows]
     finally:

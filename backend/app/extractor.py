@@ -141,12 +141,13 @@ def render_page_png(file_path: str, page_number: int, dpi: int = 160) -> bytes:
 def extract_single_page(
     doc_id: str,
     page_number: int,
+    user_id: str,
     ocr_engine: str = "auto",
     force_ocr: bool = True,
     api_key: Optional[str] = None,
 ) -> Dict[str, object]:
     """Extract (or re-run OCR on) a single page and update the search index."""
-    record = get_document(doc_id)
+    record = get_document(doc_id, user_id)
     if not record:
         raise FileNotFoundError("Document not found.")
 
@@ -183,6 +184,7 @@ def extract_single_page(
 
         upsert_page(
             doc_id=doc_id,
+            user_id=user_id,
             filename=record["filename"],
             page_number=page_number,
             native_text=native_text,
@@ -206,23 +208,24 @@ def extract_single_page(
 
 def process_document_background(
     doc_id: str,
+    user_id: str,
     ocr_engine: str = "auto",
     deep_ocr: bool = False,
     api_key: Optional[str] = None,
 ) -> None:
     """Background worker that processes large PDFs page-by-page without freezing the API."""
-    record = get_document(doc_id)
+    record = get_document(doc_id, user_id)
     if not record:
         return
 
-    update_document(doc_id, status="processing", error_message="")
+    update_document(doc_id, user_id=user_id, status="processing", error_message="")
     file_path = record["file_path"]
     filename = record["filename"]
 
     try:
         pdf = fitz.open(file_path)
     except Exception as exc:
-        update_document(doc_id, status="error", error_message=f"Corrupted or unreadable PDF: {exc}")
+        update_document(doc_id, user_id=user_id, status="error", error_message=f"Corrupted or unreadable PDF: {exc}")
         return
 
     try:
@@ -230,6 +233,7 @@ def process_document_background(
             if not pdf.authenticate(""):
                 update_document(
                     doc_id,
+                    user_id=user_id,
                     status="error",
                     error_message="PDF is password-protected / encrypted and cannot be indexed.",
                 )
@@ -237,14 +241,14 @@ def process_document_background(
 
         total_pages = len(pdf)
         if total_pages == 0:
-            update_document(doc_id, status="error", error_message="PDF has 0 pages.")
+            update_document(doc_id, user_id=user_id, status="error", error_message="PDF has 0 pages.")
             return
 
-        update_document(doc_id, page_count=total_pages, processed_pages=0, ocr_pages=0)
+        update_document(doc_id, user_id=user_id, page_count=total_pages, processed_pages=0, ocr_pages=0)
         ocr_pages_count = 0
 
         for idx in range(total_pages):
-            if idx % 5 == 0 and get_document(doc_id) is None:
+            if idx % 5 == 0 and get_document(doc_id, user_id) is None:
                 return
 
             page_num = idx + 1
@@ -282,6 +286,7 @@ def process_document_background(
 
             upsert_page(
                 doc_id=doc_id,
+                user_id=user_id,
                 filename=filename,
                 page_number=page_num,
                 native_text=native_text,
@@ -293,13 +298,14 @@ def process_document_background(
 
             update_document(
                 doc_id,
+                user_id=user_id,
                 processed_pages=page_num,
                 ocr_pages=ocr_pages_count,
             )
 
-        update_document(doc_id, status="ready", processed_pages=total_pages, ocr_pages=ocr_pages_count)
+        update_document(doc_id, user_id=user_id, status="ready", processed_pages=total_pages, ocr_pages=ocr_pages_count)
     except Exception as exc:
         logger.exception("Error processing document %s", doc_id)
-        update_document(doc_id, status="error", error_message=str(exc))
+        update_document(doc_id, user_id=user_id, status="error", error_message=str(exc))
     finally:
         pdf.close()
