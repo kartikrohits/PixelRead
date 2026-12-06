@@ -2,6 +2,11 @@
 
 **PixelRead** is a full-stack web application that lets you upload large, multi-page, and scanned PDF documents and search inside them instantly using **hybrid native text extraction**, **OCR (Optical Character Recognition)**, and **Gemini AI document understanding**.
 
+## Live App & Android Download
+
+- **Live Website:** https://pixelread.onrender.com/
+- **Android App (APK):** https://github.com/kartikrohits/PixelRead/releases/latest/download/PixelRead.apk
+
 ---
 
 ## Intention & Purpose
