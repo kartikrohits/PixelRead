@@ -117,25 +117,6 @@ Open **`http://localhost:5500`** in your browser. All PDF parsing and Tesseract.
 
 ---
 
-## Deploying Live
-
-### Option A: Deploy Full-Stack on Render (Docker)
-1. Ensure the final line of `Dockerfile` binds to Render's dynamic port:
-   ```dockerfile
-   CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
-   ```
-2. Push this repository to GitHub (`.gitignore` automatically excludes `.env` and `data/`).
-3. On [Render](https://render.com), click **New + → Web Service**, connect your GitHub repo, choose **Docker**, and set these environment variables:
-   - `GEMINI_API_KEY` = your API key
-   - `GEMINI_MODEL` = `gemini-4-hydrogen` *(or `gemini-3.5-flash-lite`)*
-   - `OCR_ENGINE` = `auto`
-4. Click **Deploy Web Service**.
-
-### Option B: Deploy Standalone Frontend on Netlify Drop
-Copy only `index.html`, `css/`, and `js/` into a clean folder and drag it onto [Netlify Drop](https://app.netlify.com/drop) for an instant public URL.
-
----
-
 ## Troubleshooting
 
 | Issue | Fix |
