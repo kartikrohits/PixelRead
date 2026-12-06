@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PixelRead — Intelligent PDF Search Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- PDF.js for native text extraction & page rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- pdf-lib for generating the built-in Sample Mixed PDF -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <!-- Tesseract.js for free, local in-browser OCR -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <!-- Top Navbar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+          P
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-slate-900 leading-tight">PixelRead</h1>
+          <p class="text-xs text-slate-500">Intelligent Hybrid PDF Search &amp; OCR Engine</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="statusBadge" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          Local Engine Ready
+        </span>
+        <button id="sampleBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition">
+          + Load Sample Mixed PDF
+        </button>
+        <button id="settingsBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 transition">
+          ⚙ Settings &amp; API Key
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+    <!-- Left Sidebar: Upload + Extraction Settings + Indexed Documents -->
+    <aside class="lg:col-span-4 xl:col-span-3 flex flex-col gap-4">
+      <!-- Upload Card -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-800">Upload PDFs</h2>
+          <span class="text-[11px] text-slate-500">Multi-PDF Supported</span>
+        </div>
+
+        <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/70">
+          <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple class="hidden" />
+          <div class="text-2xl mb-1">📄</div>
+          <p class="text-xs font-medium text-slate-700">Drag &amp; drop PDF files here</p>
+          <p class="text-[11px] text-slate-500 mt-1">or click to browse from your computer</p>
+        </div>
+
+        <!-- Processing Controls -->
+        <div id="queueControls" class="hidden mt-3 flex items-center justify-between gap-2 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2">
+          <span id="queueStatusText" class="text-[11px] font-medium text-indigo-800 truncate">Indexing...</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="pauseBtn" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100">Pause</button>
+            <button id="cancelBtn" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-white border border-red-200 text-red-600 hover:bg-red-50">Stop</button>
+          </div>
+        </div>
+
+        <!-- Hybrid Extraction Options -->
+        <div class="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="ocrEngineSelect" class="text-xs text-slate-600 font-medium">OCR Engine</label>
+            <select id="ocrEngineSelect" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+              <option value="auto">Auto (Gemini Vision → Tesseract)</option>
+              <option value="tesseract">Tesseract.js (Free Local OCR)</option>
+              <option value="gemini">Gemini Multimodal Vision OCR</option>
+              <option value="none">Native Text Only (Fastest)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <label for="ocrLangSelect" class="text-xs text-slate-600 font-medium">OCR Language</label>
+            <select id="ocrLangSelect" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+              <option value="eng">English (eng)</option>
+              <option value="hin+eng">Hindi + English</option>
+              <option value="guj+eng">Gujarati + English</option>
+              <option value="spa+eng">Spanish + English</option>
+              <option value="fra+eng">French + English</option>
+              <option value="deu+eng">German + English</option>
+            </select>
+          </div>
+
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input id="deepOcrToggle" type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+            <span class="text-xs text-slate-600 leading-snug">
+              <strong class="text-slate-700">Deep Mixed-Page OCR</strong><br />
+              <span class="text-[11px] text-slate-500">Also scan pages containing embedded images or screenshots.</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Document Library -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex-1 flex flex-col min-h-[260px]">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-800">Uploaded Documents</h2>
+          <span id="docCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">0</span>
+        </div>
+        <div id="docList" class="space-y-2.5 overflow-y-auto scrollbar-thin max-h-[500px] pr-1">
+          <p class="text-xs text-slate-400 text-center py-8">
+            No PDFs uploaded yet.<br />Upload a file or click <strong>Load Sample Mixed PDF</strong>.
+          </p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Workspace: Search + AI Answer + Results + PDF Viewer -->
+    <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-4">
+      <!-- Search Bar Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <form id="searchForm" class="flex flex-col sm:flex-row gap-2.5">
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="Search any text, scanned invoice number (e.g. INV-90421), or ask a question..."
+            class="flex-1 px-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+          />
+          <button
+            id="searchBtn"
+            type="submit"
+            class="px-5 py-2.5 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition shrink-0"
+          >
+            Search PDFs
+          </button>
+        </form>
+
+        <!-- Search Mode & Filters -->
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+            <button type="button" data-mode="hybrid" class="mode-btn px-3 py-1 rounded-md font-medium bg-white text-indigo-700 shadow-sm">Hybrid AI</button>
+            <button type="button" data-mode="keyword" class="mode-btn px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900">Exact / Keyword</button>
+            <button type="button" data-mode="ai" class="mode-btn px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900">Ask AI</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="docFilter" class="border border-slate-300 rounded-lg px-2.5 py-1 bg-white text-slate-700">
+              <option value="all">All Documents</option>
+            </select>
+            <select id="sourceFilter" class="border border-slate-300 rounded-lg px-2.5 py-1 bg-white text-slate-700">
+              <option value="all">Native + OCR</option>
+              <option value="native">Native Text Only</option>
+              <option value="ocr">OCR Text Only</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Document Understanding Card -->
+      <div id="aiCard" class="hidden bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="text-indigo-600 text-base">✦</span>
+            <h3 class="text-sm font-bold text-indigo-900">AI Document Understanding</h3>
+          </div>
+          <span id="aiStatusPill" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Ready</span>
+        </div>
+        <div id="aiBody" class="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap"></div>
+        <div id="aiCitations" class="mt-3 flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Split View: Search Results + Interactive PDF Inspector -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
+        <!-- Search Matches -->
+        <div class="xl:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-slate-800">Search Matches</h3>
+            <span id="matchCount" class="text-xs text-slate-500">0 matches</span>
+          </div>
+          <div id="resultsList" class="space-y-2.5 overflow-y-auto scrollbar-thin max-h-[600px] pr-1">
+            <p class="text-xs text-slate-400 text-center py-12">
+              Upload a PDF or click <strong>+ Load Sample Mixed PDF</strong>, then search any keyword or question.
+            </p>
+          </div>
+        </div>
+
+        <!-- PDF Viewer & Text Inspector -->
+        <div class="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div class="min-w-0">
+              <h3 id="viewerTitle" class="text-sm font-semibold text-slate-800 truncate">PDF Viewer &amp; Inspector</h3>
+              <p id="viewerMeta" class="text-[11px] text-slate-500">Select a document or search match to inspect</p>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="prevPageBtn" class="px-2 py-1 text-xs rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40" disabled>◀</button>
+              <span id="pageIndicator" class="text-xs font-medium text-slate-700 px-1">- / -</span>
+              <button id="nextPageBtn" class="px-2 py-1 text-xs rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40" disabled>▶</button>
+              <button id="zoomOutBtn" class="px-2 py-1 text-xs rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40" disabled>−</button>
+              <button id="zoomInBtn" class="px-2 py-1 text-xs rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40" disabled>+</button>
+              <button id="reocrBtn" class="ml-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 disabled:opacity-40" disabled>
+                ↻ Re-OCR Page
+              </button>
+            </div>
+          </div>
+
+          <!-- Inspector Tabs -->
+          <div class="flex items-center justify-between gap-2 py-2.5">
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs">
+              <button type="button" data-tab="preview" class="viewer-tab px-2.5 py-1 rounded-md font-medium bg-white text-slate-900 shadow-sm">Page Preview</button>
+              <button type="button" data-tab="native" class="viewer-tab px-2.5 py-1 rounded-md font-medium text-slate-600">Native Text</button>
+              <button type="button" data-tab="ocr" class="viewer-tab px-2.5 py-1 rounded-md font-medium text-slate-600">OCR Text</button>
+            </div>
+            <button id="copyTextBtn" class="hidden text-xs px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100">
+              Copy Text
+            </button>
+          </div>
+
+          <!-- Inspector Viewport -->
+          <div class="flex-1 bg-slate-100/80 rounded-xl border border-slate-200 overflow-auto max-h-[540px] p-3">
+            <div id="tabPreview" class="flex items-center justify-center min-h-[360px]">
+              <p id="viewerEmpty" class="text-xs text-slate-400">No page selected.</p>
+              <canvas id="pdfCanvas" class="hidden"></canvas>
+            </div>
+            <pre id="tabNative" class="hidden text-xs text-slate-800 whitespace-pre-wrap font-mono leading-relaxed bg-white p-3 rounded-lg border border-slate-200"></pre>
+            <pre id="tabOcr" class="hidden text-xs text-slate-800 whitespace-pre-wrap font-mono leading-relaxed bg-white p-3 rounded-lg border border-slate-200"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-slate-900">AI &amp; OCR Settings</h3>
+        <button id="closeSettingsBtn" class="text-slate-400 hover:text-slate-700 text-lg">✕</button>
+      </div>
+      <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+        Add your <strong>Gemini API Key</strong> from
+        <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener" class="text-indigo-600 underline font-medium">Google AI Studio</a>
+        to enable <strong>Ask AI</strong> Q&amp;A and <strong>Gemini Vision OCR</strong>.
+        Without a key, the app still works 100% locally using <strong>PDF.js + Tesseract.js OCR + Keyword Search</strong>.
+      </p>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Gemini API Key (saved only in your browser)</label>
+          <input id="apiKeyInput" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Gemini Model</label>
+          <select id="geminiModelSelect" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          </select>
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="clearKeyBtn" class="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100">Clear Key</button>
+        <button id="saveKeyBtn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

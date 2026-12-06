@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PixelRead — Intelligent PDF Search Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    mark {
+      background-color: #fef08a;
+      color: #1e293b;
+      padding: 0 2px;
+      border-radius: 3px;
+      font-weight: 600;
+    }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+          P
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-slate-900 leading-tight">PixelRead</h1>
+          <p class="text-xs text-slate-500">Hybrid Native + OCR Intelligent PDF Search</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="healthBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+          Connecting...
+        </span>
+        <button id="sampleBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition">
+          + Load Sample Mixed PDF
+        </button>
+        <button id="settingsBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 transition">
+          ⚙ Settings &amp; API Key
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+    <!-- Left Sidebar: Upload + Documents -->
+    <aside class="lg:col-span-4 xl:col-span-3 flex flex-col gap-4">
+      <!-- Upload Card -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-800">Upload PDFs</h2>
+          <span id="maxSizeLabel" class="text-[11px] text-slate-500">Up to 500 MB</span>
+        </div>
+
+        <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/70">
+          <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple class="hidden" />
+          <div class="text-2xl mb-1">📄</div>
+          <p class="text-xs font-medium text-slate-700">Drag &amp; drop PDF files here</p>
+          <p class="text-[11px] text-slate-500 mt-1">or click to browse multiple files</p>
+        </div>
+
+        <!-- Upload Progress -->
+        <div id="uploadProgressWrap" class="hidden mt-3">
+          <div class="flex justify-between text-[11px] text-slate-600 mb-1">
+            <span id="uploadProgressLabel">Uploading...</span>
+            <span id="uploadProgressPct">0%</span>
+          </div>
+          <div class="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+            <div id="uploadProgressBar" class="bg-indigo-600 h-1.5 transition-all" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Extraction Options -->
+        <div class="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="ocrEngineSelect" class="text-xs text-slate-600 font-medium">OCR Engine</label>
+            <select id="ocrEngineSelect" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+              <option value="auto">Auto (Best Available)</option>
+              <option value="tesseract">Tesseract OCR</option>
+              <option value="paddle">PaddleOCR</option>
+              <option value="gemini_vision">Gemini Vision OCR</option>
+              <option value="none">Native Text Only</option>
+            </select>
+          </div>
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input id="deepOcrToggle" type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+            <span class="text-xs text-slate-600 leading-snug">
+              <strong class="text-slate-700">Deep Mixed-Page OCR</strong><br />
+              <span class="text-[11px] text-slate-500">Also OCR pages that mix selectable text + embedded images.</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Document Library -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex-1 flex flex-col min-h-[260px]">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-800">Indexed Documents</h2>
+          <span id="docCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">0</span>
+        </div>
+        <div id="docList" class="space-y-2.5 overflow-y-auto scrollbar-thin max-h-[520px] pr-1">
+          <p class="text-xs text-slate-400 text-center py-8">No PDFs uploaded yet.<br />Upload a file or load the sample PDF.</p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Workspace: Search + Results + Page Inspector -->
+    <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-4">
+      <!-- Search Bar Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <form id="searchForm" class="flex flex-col sm:flex-row gap-2.5">
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="Search any text, invoice number, table value, or ask a question..."
+            class="flex-1 px-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+          />
+          <button
+            id="searchBtn"
+            type="submit"
+            class="px-5 py-2.5 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition shrink-0"
+          >
+            Search PDFs
+          </button>
+        </form>
+
+        <!-- Mode & Filters -->
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+            <button type="button" data-mode="hybrid" class="mode-btn px-3 py-1 rounded-md font-medium bg-white text-indigo-700 shadow-sm">Hybrid AI</button>
+            <button type="button" data-mode="keyword" class="mode-btn px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900">Exact / Keyword</button>
+            <button type="button" data-mode="ai" class="mode-btn px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900">Ask AI</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="docFilter" class="border border-slate-300 rounded-lg px-2.5 py-1 bg-white text-slate-700">
+              <option value="all">All Documents</option>
+            </select>
+            <select id="sourceFilter" class="border border-slate-300 rounded-lg px-2.5 py-1 bg-white text-slate-700">
+              <option value="all">Native + OCR</option>
+              <option value="native">Native Text Only</option>
+              <option value="ocr">OCR Text Only</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Document Understanding Card -->
+      <div id="aiCard" class="hidden bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="text-indigo-600 text-base">✦</span>
+            <h3 class="text-sm font-bold text-indigo-900">AI Document Understanding</h3>
+          </div>
+          <span id="aiStatusPill" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Ready</span>
+        </div>
+        <div id="aiBody" class="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap"></div>
+        <div id="aiCitations" class="mt-3 flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Split View: Search Results + Page Viewer -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
+        <!-- Search Matches List -->
+        <div class="xl:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-slate-800">Search Matches</h3>
+            <span id="matchCount" class="text-xs text-slate-500">0 matches</span>
+          </div>
+          <div id="resultsList" class="space-y-2.5 overflow-y-auto scrollbar-thin max-h-[600px] pr-1">
+            <p class="text-xs text-slate-400 text-center py-12">
+              Enter a query above to search both selectable PDF text and OCR-extracted scanned pages.
+            </p>
+          </div>
+        </div>
+
+        <!-- Interactive Page Viewer & Inspector -->
+        <div class="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div class="min-w-0">
+              <h3 id="viewerTitle" class="text-sm font-semibold text-slate-800 truncate">Page Inspector</h3>
+              <p id="viewerMeta" class="text-[11px] text-slate-500">Select a document or search result to inspect</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="prevPageBtn" class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40" disabled>◀</button>
+              <span id="pageIndicator" class="text-xs font-medium text-slate-700 px-1.5">- / -</span>
+              <button id="nextPageBtn" class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40" disabled>▶</button>
+              <button id="reocrBtn" class="ml-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 disabled:opacity-40" disabled>
+                ↻ Re-OCR Page
+              </button>
+            </div>
+          </div>
+
+          <!-- Viewer Tabs -->
+          <div class="flex items-center justify-between gap-2 py-2.5">
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs">
+              <button type="button" data-tab="image" class="viewer-tab px-2.5 py-1 rounded-md font-medium bg-white text-slate-900 shadow-sm">Page Preview</button>
+              <button type="button" data-tab="native" class="viewer-tab px-2.5 py-1 rounded-md font-medium text-slate-600">Native Text</button>
+              <button type="button" data-tab="ocr" class="viewer-tab px-2.5 py-1 rounded-md font-medium text-slate-600">OCR Text</button>
+            </div>
+            <button id="copyTextBtn" class="text-xs px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hidden">
+              Copy Extracted Text
+            </button>
+          </div>
+
+          <!-- Viewer Body -->
+          <div class="flex-1 bg-slate-100/80 rounded-xl border border-slate-200 overflow-auto max-h-[540px] p-3">
+            <div id="tabImage" class="flex items-center justify-center min-h-[360px]">
+              <p id="viewerEmpty" class="text-xs text-slate-400">No page selected.</p>
+              <img id="pageImage" class="hidden max-w-full rounded shadow-md bg-white" alt="Rendered PDF page" />
+            </div>
+            <pre id="tabNative" class="hidden text-xs text-slate-800 whitespace-pre-wrap font-mono leading-relaxed bg-white p-3 rounded-lg border border-slate-200"></pre>
+            <pre id="tabOcr" class="hidden text-xs text-slate-800 whitespace-pre-wrap font-mono leading-relaxed bg-white p-3 rounded-lg border border-slate-200"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-slate-900">AI &amp; OCR Settings</h3>
+        <button id="closeSettingsBtn" class="text-slate-400 hover:text-slate-700 text-lg">✕</button>
+      </div>
+      <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+        Enter a <strong>Gemini API Key</strong> (from Google AI Studio) to enable AI Q&amp;A and Gemini Vision OCR.
+        The key is stored locally in your browser and sent directly to your local backend via request headers.
+        Alternatively, set <code class="bg-slate-100 px-1 rounded">GEMINI_API_KEY</code> in your server's <code class="bg-slate-100 px-1 rounded">.env</code> file.
+      </p>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Gemini API Key (Optional override)</label>
+          <input id="apiKeyInput" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div id="engineStatusBox" class="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs text-slate-600 space-y-1">
+          Loading backend engine status...
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="clearKeyBtn" class="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100">Clear Key</button>
+        <button id="saveKeyBtn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+    let state = {
+      documents: [],
+      searchMode: "hybrid",
+      currentDocId: null,
+      currentPage: 1,
+      currentTotalPages: 0,
+      currentPageData: null,
+      activeTab: "image",
+      lastQuery: "",
+      pollTimer: null,
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function getApiKey() {
+      return localStorage.getItem("pixelread_gemini_key") || localStorage.getItem("doculens_gemini_key") || "";
+    }
+
+    function apiHeaders(extra = {}) {
+      const headers = { ...extra };
+      const key = getApiKey();
+      if (key) headers["X-Gemini-Api-Key"] = key;
+      return headers;
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function escapeHtml(str) {
+      return (str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function highlightText(text, query) {
+      let safe = escapeHtml(text || "");
+      if (!query || !query.trim()) return safe;
+      const terms = query.trim().split(/\s+/).filter((t) => t.length > 1);
+      if (!terms.length) return safe;
+      const pattern = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+      return safe.replace(new RegExp(`(${pattern})`, "gi"), "<mark>$1</mark>");
+    }
+
+    async function checkHealth() {
+      const badge = el("healthBadge");
+      try {
+        const res = await fetch(`${API_BASE}/api/health`, { headers: apiHeaders() });
+        const data = await res.json();
+        el("maxSizeLabel").textContent = `Up to ${data.max_upload_mb} MB`;
+
+        const eng = data.available_engines || {};
+        const ocrReady = eng.paddle || eng.tesseract || eng.gemini_vision;
+        badge.className = "hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium " +
+          (data.gemini_configured ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-800 border border-amber-200");
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full ${data.gemini_configured ? "bg-emerald-500" : "bg-amber-500"}"></span>` +
+          (data.gemini_configured ? "Backend + Gemini AI Ready" : (ocrReady ? "Backend Ready (Local Search/OCR)" : "Backend Ready (Add API Key / OCR)"));
+
+        el("engineStatusBox").innerHTML = `
+          <div class="font-semibold text-slate-800 mb-1">Backend Capabilities</div>
+          <div>• PyMuPDF Native Extraction: <strong class="text-emerald-700">Active</strong></div>
+          <div>• Tesseract OCR: <strong class="${eng.tesseract ? "text-emerald-700" : "text-slate-400"}">${eng.tesseract ? "Installed" : "Not Installed"}</strong></div>
+          <div>• PaddleOCR: <strong class="${eng.paddle ? "text-emerald-700" : "text-slate-400"}">${eng.paddle ? "Installed" : "Not Installed"}</strong></div>
+          <div>• Gemini AI &amp; Vision OCR: <strong class="${data.gemini_configured ? "text-emerald-700" : "text-amber-700"}">${data.gemini_configured ? "Configured" : "No API Key"}</strong></div>
+        `;
+      } catch (err) {
+        badge.className = "hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-50 text-red-700 border border-red-200";
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span>Backend Offline`;
+      }
+    }
+
+    async function fetchDocuments() {
+      try {
+        const res = await fetch(`${API_BASE}/api/documents`);
+        const data = await res.json();
+        state.documents = data.documents || [];
+        renderDocuments();
+
+        const hasActive = state.documents.some((d) => d.status === "queued" || d.status === "processing");
+        if (hasActive && !state.pollTimer) {
+          state.pollTimer = setInterval(fetchDocuments, 1500);
+        } else if (!hasActive && state.pollTimer) {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function renderDocuments() {
+      const list = el("docList");
+      const filter = el("docFilter");
+      const prevVal = filter.value;
+
+      el("docCountBadge").textContent = state.documents.length;
+
+      filter.innerHTML = `<option value="all">All Documents (${state.documents.length})</option>` +
+        state.documents.map((d) => `<option value="${d.id}">${escapeHtml(d.filename)}</option>`).join("");
+      if ([...filter.options].some((o) => o.value === prevVal)) filter.value = prevVal;
+
+      if (!state.documents.length) {
+        list.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">No PDFs uploaded yet.<br/>Upload a file or load the sample PDF.</p>`;
+        return;
+      }
+
+      list.innerHTML = state.documents.map((doc) => {
+        const pct = doc.page_count > 0 ? Math.round((doc.processed_pages / doc.page_count) * 100) : 0;
+        let statusBadge = "";
+        if (doc.status === "ready") {
+          statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">Indexed</span>`;
+        } else if (doc.status === "processing" || doc.status === "queued") {
+          statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">Processing ${pct}%</span>`;
+        } else {
+          statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-50 text-red-700 font-semibold">Error</span>`;
+        }
+
+        return `
+          <div class="p-3 rounded-xl border ${state.currentDocId === doc.id ? "border-indigo-400 bg-indigo-50/40" : "border-slate-200 bg-slate-50/50"} hover:border-indigo-300 transition">
+            <div class="flex items-start justify-between gap-2">
+              <button onclick="openDocumentPage('${doc.id}', 1)" class="text-left min-w-0 flex-1">
+                <div class="text-xs font-semibold text-slate-800 truncate" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">
+                  ${formatBytes(doc.file_size)} • ${doc.page_count || "?"} pages ${doc.ocr_pages ? `• ${doc.ocr_pages} OCR` : ""}
+                </div>
+              </button>
+              <button onclick="removeDocument('${doc.id}')" title="Delete document" class="text-slate-400 hover:text-red-600 text-xs px-1">✕</button>
+            </div>
+            <div class="mt-2 flex items-center justify-between gap-2">
+              ${statusBadge}
+              ${doc.status === "ready" ? `<button onclick="openDocumentPage('${doc.id}', 1)" class="text-[11px] text-indigo-600 hover:underline font-medium">Inspect</button>` : ""}
+            </div>
+            ${(doc.status === "processing" || doc.status === "queued") ? `
+              <div class="w-full bg-slate-200 rounded-full h-1.5 mt-2 overflow-hidden">
+                <div class="bg-indigo-600 h-1.5 transition-all" style="width: ${Math.max(pct, 8)}%"></div>
+              </div>
+            ` : ""}
+            ${doc.error_message ? `<p class="text-[11px] text-red-600 mt-1.5 break-words">${escapeHtml(doc.error_message)}</p>` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function uploadFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      const formData = new FormData();
+      for (const f of fileList) formData.append("files", f);
+      formData.append("ocr_engine", el("ocrEngineSelect").value);
+      formData.append("deep_ocr", el("deepOcrToggle").checked ? "true" : "false");
+
+      const wrap = el("uploadProgressWrap");
+      const bar = el("uploadProgressBar");
+      const pctEl = el("uploadProgressPct");
+      const lbl = el("uploadProgressLabel");
+      wrap.classList.remove("hidden");
+      bar.style.width = "0%";
+      pctEl.textContent = "0%";
+      lbl.textContent = `Uploading ${fileList.length} PDF(s)...`;
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_BASE}/api/documents/upload`, true);
+      const key = getApiKey();
+      if (key) xhr.setRequestHeader("X-Gemini-Api-Key", key);
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 100);
+          bar.style.width = pct + "%";
+          pctEl.textContent = pct + "%";
+        }
+      };
+
+      xhr.onload = () => {
+        wrap.classList.add("hidden");
+        if (xhr.status >= 200 && xhr.status < 300) {
+          fetchDocuments();
+        } else {
+          let detail = "Upload failed.";
+          try { detail = JSON.parse(xhr.responseText).detail || detail; } catch {}
+          alert(detail);
+        }
+      };
+
+      xhr.onerror = () => {
+        wrap.classList.add("hidden");
+        alert("Could not connect to the backend server. Make sure FastAPI is running on port 8000.");
+      };
+
+      xhr.send(formData);
+    }
+
+    async function loadSamplePdf() {
+      const btn = el("sampleBtn");
+      btn.disabled = true;
+      btn.textContent = "Generating...";
+      try {
+        const engine = el("ocrEngineSelect").value;
+        const deep = el("deepOcrToggle").checked;
+        const res = await fetch(
+          `${API_BASE}/api/documents/sample?ocr_engine=${encodeURIComponent(engine)}&deep_ocr=${deep}`,
+          { method: "POST", headers: apiHeaders() }
+        );
+        if (!res.ok) throw new Error("Failed to generate sample PDF");
+        await fetchDocuments();
+      } catch (err) {
+        alert("Could not load sample PDF. Is the Python backend running?");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "+ Load Sample Mixed PDF";
+      }
+    }
+
+    async function removeDocument(docId) {
+      await fetch(`${API_BASE}/api/documents/${docId}`, { method: "DELETE" });
+      if (state.currentDocId === docId) {
+        state.currentDocId = null;
+        el("pageImage").classList.add("hidden");
+        el("viewerEmpty").classList.remove("hidden");
+        el("viewerTitle").textContent = "Page Inspector";
+        el("viewerMeta").textContent = "Select a document or search result to inspect";
+      }
+      fetchDocuments();
+    }
+
+    async function runSearch(e) {
+      if (e) e.preventDefault();
+      const query = el("searchInput").value.trim();
+      if (!query) return;
+      state.lastQuery = query;
+
+      const btn = el("searchBtn");
+      btn.disabled = true;
+      btn.textContent = "Searching...";
+
+      try {
+        const res = await fetch(`${API_BASE}/api/search`, {
+          method: "POST",
+          headers: apiHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            query,
+            mode: state.searchMode,
+            doc_id: el("docFilter").value,
+            source_filter: el("sourceFilter").value,
+            limit: 30,
+          }),
+        });
+        const data = await res.json();
+        renderAiCard(data.ai);
+        renderResults(data.results || [], query);
+      } catch (err) {
+        alert("Search failed. Make sure the backend server is running.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Search PDFs";
+      }
+    }
+
+    function renderAiCard(ai) {
+      const card = el("aiCard");
+      if (!ai) {
+        card.classList.add("hidden");
+        return;
+      }
+      card.classList.remove("hidden");
+      const pill = el("aiStatusPill");
+      const body = el("aiBody");
+      const cites = el("aiCitations");
+
+      if (ai.status === "ok" && ai.answer) {
+        card.className = "bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm";
+        pill.className = "text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700";
+        pill.textContent = "Grounded Answer";
+        body.className = "text-sm text-slate-800 leading-relaxed whitespace-pre-wrap";
+        body.textContent = ai.answer;
+
+        cites.innerHTML = (ai.citations || []).map((c) => `
+          <button
+            onclick="openDocumentPage('${c.document_id}', ${c.page_number})"
+            class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium transition"
+          >
+            <span>[${c.source_id}]</span>
+            <span class="max-w-[180px] truncate">${escapeHtml(c.filename)}</span>
+            <span>• p.${c.page_number}</span>
+          </button>
+        `).join("");
+      } else {
+        card.className = "bg-white rounded-2xl border border-amber-200 p-4 shadow-sm";
+        pill.className = "text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800";
+        pill.textContent = ai.status === "no_key" ? "API Key Needed" : "AI Fallback";
+        body.className = "text-xs text-amber-900 leading-relaxed";
+        body.innerHTML = escapeHtml(ai.error || ai.answer || "AI summary unavailable. Local keyword results are shown below.") +
+          ` <button onclick="openSettings()" class="ml-1 underline font-semibold text-indigo-700">Configure Gemini API Key</button>`;
+        cites.innerHTML = "";
+      }
+    }
+
+    function renderResults(results, query) {
+      el("matchCount").textContent = `${results.length} match${results.length === 1 ? "" : "es"}`;
+      const container = el("resultsList");
+
+      if (!results.length) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-10">No exact keyword matches found for "${escapeHtml(query)}".</p>`;
+        return;
+      }
+
+      container.innerHTML = results.map((r) => {
+        const badgeColor = r.extraction_method === "ocr"
+          ? "bg-purple-50 text-purple-700 border-purple-200"
+          : r.extraction_method === "hybrid"
+            ? "bg-blue-50 text-blue-700 border-blue-200"
+            : "bg-slate-100 text-slate-700 border-slate-200";
+        const methodLabel = r.extraction_method === "ocr"
+          ? `OCR${r.ocr_engine_used ? " (" + r.ocr_engine_used + ")" : ""}`
+          : r.extraction_method === "hybrid"
+            ? "Hybrid (Native + OCR)"
+            : "Native Text";
+
+        return `
+          <button
+            onclick="openDocumentPage('${r.document_id}', ${r.page_number})"
+            class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/30 transition block"
+          >
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(r.filename)}</span>
+              <span class="text-[11px] font-bold text-indigo-700 shrink-0">Page ${r.page_number}</span>
+            </div>
+            <div class="text-xs text-slate-600 leading-relaxed line-clamp-3">${r.snippet || highlightText((r.combined_text || "").slice(0, 220), query)}</div>
+            <div class="mt-2 flex items-center gap-2">
+              <span class="text-[10px] px-2 py-0.5 rounded-full border font-medium ${badgeColor}">${methodLabel}</span>
+            </div>
+          </button>
+        `;
+      }).join("");
+    }
+
+    async function openDocumentPage(docId, pageNumber) {
+      const doc = state.documents.find((d) => d.id === docId);
+      state.currentDocId = docId;
+      state.currentPage = pageNumber;
+      state.currentTotalPages = doc ? doc.page_count : pageNumber;
+
+      renderDocuments();
+      el("viewerTitle").textContent = doc ? doc.filename : "Document";
+      el("pageIndicator").textContent = `${pageNumber} / ${state.currentTotalPages || "?"}`;
+      el("prevPageBtn").disabled = pageNumber <= 1;
+      el("nextPageBtn").disabled = state.currentTotalPages > 0 && pageNumber >= state.currentTotalPages;
+      el("reocrBtn").disabled = false;
+      el("copyTextBtn").classList.remove("hidden");
+
+      const img = el("pageImage");
+      el("viewerEmpty").classList.add("hidden");
+      img.classList.remove("hidden");
+      img.src = `${API_BASE}/api/documents/${docId}/pages/${pageNumber}/image?t=${Date.now()}`;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/documents/${docId}/pages/${pageNumber}`);
+        if (res.ok) {
+          const data = await res.json();
+          state.currentPageData = data;
+          el("viewerMeta").textContent = `Page ${data.page_number} • Method: ${data.extraction_method}` +
+            (data.ocr_engine_used ? ` • OCR Engine: ${data.ocr_engine_used}` : "");
+          el("tabNative").innerHTML = data.native_text
+            ? highlightText(data.native_text, state.lastQuery)
+            : "<span class='text-slate-400'>No native selectable text on this page (likely scanned/image-only).</span>";
+          el("tabOcr").innerHTML = data.ocr_text
+            ? highlightText(data.ocr_text, state.lastQuery)
+            : "<span class='text-slate-400'>No OCR text extracted for this page yet. Click 'Re-OCR Page' to scan it.</span>";
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    async function reocrCurrentPage() {
+      if (!state.currentDocId) return;
+      const btn = el("reocrBtn");
+      btn.disabled = true;
+      btn.textContent = "Scanning...";
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/documents/${state.currentDocId}/pages/${state.currentPage}/reocr`,
+          {
+            method: "POST",
+            headers: apiHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ ocr_engine: el("ocrEngineSelect").value }),
+          }
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || "Re-OCR failed.");
+        } else {
+          await openDocumentPage(state.currentDocId, state.currentPage);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "↻ Re-OCR Page";
+      }
+    }
+
+    function openSettings() {
+      el("apiKeyInput").value = getApiKey();
+      el("settingsModal").classList.remove("hidden");
+      checkHealth();
+    }
+
+    // Event bindings
+    const dropZone = el("dropZone");
+    const fileInput = el("fileInput");
+    dropZone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      uploadFiles(e.target.files);
+      fileInput.value = "";
+    });
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("border-indigo-500", "bg-indigo-50/50");
+    });
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("border-indigo-500", "bg-indigo-50/50");
+    });
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("border-indigo-500", "bg-indigo-50/50");
+      uploadFiles(e.dataTransfer.files);
+    });
+
+    el("sampleBtn").addEventListener("click", loadSamplePdf);
+    el("searchForm").addEventListener("submit", runSearch);
+    el("reocrBtn").addEventListener("click", reocrCurrentPage);
+    el("prevPageBtn").addEventListener("click", () => {
+      if (state.currentDocId && state.currentPage > 1) openDocumentPage(state.currentDocId, state.currentPage - 1);
+    });
+    el("nextPageBtn").addEventListener("click", () => {
+      if (state.currentDocId && state.currentPage < state.currentTotalPages) openDocumentPage(state.currentDocId, state.currentPage + 1);
+    });
+
+    el("copyTextBtn").addEventListener("click", () => {
+      if (!state.currentPageData) return;
+      const text = state.currentPageData.combined_text || state.currentPageData.native_text || state.currentPageData.ocr_text || "";
+      navigator.clipboard.writeText(text);
+      el("copyTextBtn").textContent = "Copied!";
+      setTimeout(() => { el("copyTextBtn").textContent = "Copy Extracted Text"; }, 1400);
+    });
+
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.searchMode = btn.dataset.mode;
+        document.querySelectorAll(".mode-btn").forEach((b) => {
+          b.className = b === btn
+            ? "mode-btn px-3 py-1 rounded-md font-medium bg-white text-indigo-700 shadow-sm"
+            : "mode-btn px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900";
+        });
+      });
+    });
+
+    document.querySelectorAll(".viewer-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeTab = btn.dataset.tab;
+        document.querySelectorAll(".viewer-tab").forEach((b) => {
+          b.className = b === btn
+            ? "viewer-tab px-2.5 py-1 rounded-md font-medium bg-white text-slate-900 shadow-sm"
+            : "viewer-tab px-2.5 py-1 rounded-md font-medium text-slate-600";
+        });
+        el("tabImage").classList.toggle("hidden", state.activeTab !== "image");
+        el("tabNative").classList.toggle("hidden", state.activeTab !== "native");
+        el("tabOcr").classList.toggle("hidden", state.activeTab !== "ocr");
+      });
+    });
+
+    el("settingsBtn").addEventListener("click", openSettings);
+    el("closeSettingsBtn").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
+    el("saveKeyBtn").addEventListener("click", () => {
+      localStorage.setItem("pixelread_gemini_key", el("apiKeyInput").value.trim());
+      el("settingsModal").classList.add("hidden");
+      checkHealth();
+    });
+    el("clearKeyBtn").addEventListener("click", () => {
+      localStorage.removeItem("pixelread_gemini_key");
+      localStorage.removeItem("doculens_gemini_key");
+      el("apiKeyInput").value = "";
+      checkHealth();
+    });
+
+    // Init
+    checkHealth();
+    fetchDocuments();
+  </script>
+</body>
+</html>

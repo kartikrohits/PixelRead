@@ -1,0 +1,4 @@
+# Optional: Install if you prefer PaddleOCR over Tesseract/Gemini Vision OCR
+paddlepaddle>=2.6.2
+paddleocr>=2.8.1
+numpy>=1.26.4
