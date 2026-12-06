@@ -8,7 +8,7 @@ from typing import List, Optional
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .ai_service import answer_question_with_gemini, resolve_api_key
@@ -40,7 +40,8 @@ from .extractor import (
 from .sample_pdf import generate_sample_mixed_pdf
 
 executor = ThreadPoolExecutor(max_workers=MAX_WORKERS)
-FRONTEND_FILE = BASE_DIR / "backend" / "frontend" / "index.html"
+FRONTEND_DIR = BASE_DIR / "backend" / "frontend"
+FRONTEND_FILE = FRONTEND_DIR / "index.html"
 USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -100,6 +101,40 @@ def serve_frontend():
     if FRONTEND_FILE.exists():
         return FileResponse(str(FRONTEND_FILE))
     return {"message": "PixelRead backend is running. Frontend file not found."}
+
+
+@app.get("/manifest.json")
+def serve_manifest():
+    manifest_file = FRONTEND_DIR / "manifest.json"
+    if not manifest_file.is_file():
+        raise HTTPException(status_code=404, detail="Manifest not found.")
+    return FileResponse(str(manifest_file), media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def serve_service_worker():
+    sw_file = FRONTEND_DIR / "sw.js"
+    if not sw_file.is_file():
+        raise HTTPException(status_code=404, detail="Service worker not found.")
+    return FileResponse(str(sw_file), media_type="application/javascript")
+
+
+@app.get("/icons/{filename}")
+def serve_icon(filename: str):
+    if filename != Path(filename).name or not filename.lower().endswith(".png"):
+        raise HTTPException(status_code=404, detail="Icon not found.")
+    icon_file = FRONTEND_DIR / "icons" / filename
+    if not icon_file.is_file():
+        raise HTTPException(status_code=404, detail="Icon not found.")
+    return FileResponse(str(icon_file), media_type="image/png")
+
+
+@app.get("/.well-known/assetlinks.json")
+def serve_assetlinks():
+    assetlinks_file = FRONTEND_DIR / "assetlinks.json"
+    if assetlinks_file.is_file():
+        return FileResponse(str(assetlinks_file), media_type="application/json")
+    return JSONResponse(content=[], media_type="application/json")
 
 
 @app.get("/api/health")
